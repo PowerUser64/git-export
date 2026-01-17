@@ -1,0 +1,24 @@
+#!/usr/bin/env fish
+
+set dest $argv[1]
+
+# Get the current directory path relative to the repository root
+set prefix (git rev-parse --show-prefix | path basename)
+# Create a unique name for the temporary branch
+set branch "temp-export-"(random)
+
+set -S prefix branch
+
+# exit
+
+# Split the history of the current directory into the temporary branch
+echo git subtree split -P "$prefix" -b "$branch"
+# Clone the temporary branch to the destination directory provided as an argument
+echo git clone -b "$branch" . $dest
+# Remove the origin remote from the new repository so it's standalone
+echo git -C $dest remote remove origin
+# Rename the default branch in the new repository to 'main'
+echo git -C $dest branch -m main
+# Delete the temporary branch from the source repository
+echo git branch -D "$branch"
+
