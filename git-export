@@ -1,24 +1,85 @@
 #!/usr/bin/env fish
 
-set dest $argv[1]
 
-# Get the current directory path relative to the repository root
+## Preliminary
+
+set scriptname (status basename)
+
+function err
+    echo $scriptname: $argv[1] >&2
+end
+
+function err_help
+    echo $scriptname: $argv[1]\n"See `$scriptname --help` for more information." >&2
+end
+
+
+## Arguments
+
+argparse -sn $scriptname h/help -- $argv
+
+if set -q _flag_help
+    echo "`git clone` the current working directory to a new location"
+    echo ""
+    echo "Usage: git export <DEST>"
+    echo ""
+    echo "Arguments:"
+    echo "  dest: repository to create"
+    echo ""
+    echo "Options:"
+    echo "  -h, --help  Print this help message"
+    exit
+end
+
+set -- dest $argv
+
+if test (count $dest) != 1
+    err_help "expected 1 argument, got $(count $dest)"
+    exit 1
+end
+
+# directory to export
 set prefix (git rev-parse --show-prefix | path basename)
-# Create a unique name for the temporary branch
-set branch "temp-export-"(random)
+# temporary branch
+set temp_branch "temp-export-"(random)
+# get repo
+set source_repo (git rev-parse --show-toplevel)
 
-set -S prefix branch
 
-# exit
+## Run conditions
+
+if ! git -C $source_repo rev-parse 2> /dev/null
+    err_help "source folder (cwd) is not a git repository"
+    exit 1
+end
+
+if contains (git -C $source_repo rev-parse --show-toplevel) (path resolve -- $source_repo)
+    err "the source folder is the root of a git repository, which causes this operation to fail"
+    err "falling back to `cp`"
+    mkdir -p (path dirname $dest)
+    cp -r $source_repo $dest
+    exit
+end
+
+
+## Do the thing
 
 # Split the history of the current directory into the temporary branch
-echo git subtree split -P "$prefix" -b "$branch"
-# Clone the temporary branch to the destination directory provided as an argument
-echo git clone -b "$branch" . $dest
-# Remove the origin remote from the new repository so it's standalone
-echo git -C $dest remote remove origin
-# Rename the default branch in the new repository to 'main'
-echo git -C $dest branch -m main
-# Delete the temporary branch from the source repository
-echo git branch -D "$branch"
+if git -C $source_repo subtree split -P $prefix -b $temp_branch
+    # clone to the destination repo
+    if git -C $source_repo clone -b $temp_branch . $dest
+        # cleanup the new repo
+        if ! begin git -C $dest remote remove origin && git -C $dest branch -m trunk; end
+            err "failed to clean up destination repo '$dest'"
+        end
+    else
+        err "failed to clone destination repo '$dest'"
+    end
+    # remove the temporary branch
+    if ! git -C $source_repo branch -D $temp_branch
+        err "failed to remove temporary branch '$temp_branch' from source repo '$source_repo'"
+    end
+else
+    err "failed to create temporary branch '$temp_branch' on repo '$source_repo'"
+end
 
