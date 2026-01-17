@@ -39,7 +39,7 @@ if test (count $dest) != 1
 end
 
 # directory to export
-set prefix (git rev-parse --show-prefix | path basename)
+set prefix (git rev-parse --show-prefix)
 # temporary branch
 set temp_branch "temp-export-"(random)
 # get repo
@@ -53,12 +53,18 @@ if ! git -C $source_repo rev-parse 2> /dev/null
     exit 1
 end
 
-if contains (git -C $source_repo rev-parse --show-toplevel) (path resolve -- $source_repo)
+if contains (git -C $source_repo rev-parse --show-toplevel | path resolve) (path resolve -- $source_repo/$prefix)
     err "the source folder is the root of a git repository, which causes this operation to fail"
     err "falling back to `cp`"
     mkdir -p (path dirname $dest)
-    cp -r $source_repo $dest
+    echodo cp -r $source_repo $dest
     exit
+end
+
+# ensure destination is empty
+if test "$(count $dest/{,.}*)" != 0
+    err_help "destination folder is not empty"
+    exit 1
 end
 
 
@@ -80,6 +86,6 @@ if git -C $source_repo subtree split -P $prefix -b $temp_branch
         err "failed to remove temporary branch '$temp_branch' from source repo '$source_repo'"
     end
 else
-    err "failed to create temporary branch '$temp_branch' on repo '$source_repo'"
+    err "failed to create subtree branch '$temp_branch' on repo '$source_repo'"
 end
 
